@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Hydro-Québec</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1"></script>
+    <style>
+        :root {
+            --bg-gradient-1: #667eea;
+            --bg-gradient-2: #764ba2;
+            --card-bg: #ffffff;
+            --text-primary: #212529;
+            --text-secondary: #6c757d;
+            --text-light: #ffffff;
+            --border-color: rgba(0,0,0,0.1);
+            --debug-bg: rgba(255,255,255,0.95);
+            --chart-grid: rgba(0,0,0,0.1);
+        }
+
+        [data-theme="dark"] {
+            --bg-gradient-1: #1a1a2e;
+            --bg-gradient-2: #16213e;
+            --card-bg: #2d3748;
+            --text-primary: #f7fafc;
+            --text-secondary: #a0aec0;
+            --text-light: #f7fafc;
+            --border-color: rgba(255,255,255,0.1);
+            --debug-bg: rgba(45, 55, 72, 0.95);
+            --chart-grid: rgba(255,255,255,0.1);
+        }
+
+        body {
+            background: linear-gradient(135deg, var(--bg-gradient-1) 0%, var(--bg-gradient-2) 100%);
+            min-height: 100vh;
+            padding: 20px;
+            transition: background 0.3s ease;
+        }
+        .container {
+            max-width: 1200px;
+        }
+        .header {
+            text-align: center;
+            color: var(--text-light);
+            margin-bottom: 30px;
+            position: relative;
+        }
+        .theme-toggle {
+            position: absolute;
+            right: 0;
+            top: 0;
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: var(--text-light);
+            padding: 10px 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 1.2rem;
+            transition: all 0.3s ease;
+        }
+        .theme-toggle:hover {
+            background: rgba(255,255,255,0.3);
+            transform: scale(1.1);
+        }
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            border: 1px solid var(--border-color);
+            transition: background 0.3s ease;
+        }
+        .stat-card {
+            text-align: center;
+            padding: 20px;
+        }
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            margin: 10px 0;
+            color: var(--text-primary);
+        }
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            text-transform: uppercase;
+        }
+        h5 {
+            color: var(--text-primary);
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            padding: 20px 20px 50px 20px;
+        }
+        .loading {
+            text-align: center;
+            color: var(--text-light);
+            font-size: 1.5rem;
+            padding: 50px;
+        }
+        .debug {
+            background: var(--debug-bg);
+            color: var(--text-primary);
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 20px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            border: 1px solid var(--border-color);
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        .debug.collapsed {
+            max-height: 50px;
+            overflow: hidden;
+        }
+        .debug.expanded {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .debug-toggle {
+            position: absolute;
+            right: 10px;
+            top: 10px;
+            background: rgba(102, 126, 234, 0.1);
+            border: 1px solid rgba(102, 126, 234, 0.3);
+            color: var(--text-primary);
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s ease;
+        }
+        .debug-toggle:hover {
+            background: rgba(102, 126, 234, 0.2);
+        }
+        .nav-pills .nav-link {
+            background: rgba(255,255,255,0.9);
+            color: #667eea;
+            font-weight: 600;
+            margin: 0 5px;
+            border-radius: 10px;
+            transition: all 0.3s ease;
+        }
+        .nav-pills .nav-link:hover {
+            background: rgba(255,255,255,1);
+            transform: translateY(-2px);
+        }
+        .nav-pills .nav-link.active {
+            background: white;
+            color: #667eea;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <button class="theme-toggle" id="themeToggle" title="Changer de thème">
+                🌙
+            </button>
+            <h1>⚡ Dashboard Hydro-Québec</h1>
+            <p>Demande d'électricité en temps réel</p>
+        </div>
+
+        <div class="debug collapsed" id="debug">
+            <button class="debug-toggle" id="debugToggle">
+                <i class="bi bi-chevron-down"></i> Afficher
+            </button>
+            <strong>📊 Diagnostic :</strong><br>
+            <span id="debugLog">Initialisation...</span>
+        </div>
+
+        <div id="loading" class="loading">Chargement des données...</div>
+
+        <div id="content" style="display:none;">
+            <!-- Tabs Navigation -->
+            <ul class="nav nav-pills justify-content-center mb-4" id="dataTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="demand-tab" data-bs-toggle="pill" data-bs-target="#demand" type="button" role="tab">
+                        ⚡ Demande
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="production-tab" data-bs-toggle="pill" data-bs-target="#production" type="button" role="tab">
+                        🔋 Production
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="exchange-tab" data-bs-toggle="pill" data-bs-target="#exchange" type="button" role="tab">
+                        🔄 Échanges
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="analysis-tab" data-bs-toggle="pill" data-bs-target="#analysis" type="button" role="tab">
+                        📊 Analyse
+                    </button>
+                </li>
+            </ul>
+
+            <!-- Tab Content -->
+            <div class="tab-content" id="dataTabsContent">
+                <!-- DEMANDE TAB -->
+                <div class="tab-pane fade show active" id="demand" role="tabpanel">
+            <!-- Stats Cards -->
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <div class="card stat-card">
+                        <div class="stat-label">Demande actuelle</div>
+                        <div class="stat-value text-primary" id="currentDemand">--</div>
+                        <div class="text-muted small" id="currentTime">--</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card stat-card">
+                        <div class="stat-label">Pic (24h)</div>
+                        <div class="stat-value text-danger" id="peakDemand">--</div>
+                        <div class="text-muted small" id="peakTime">--</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card stat-card">
+                        <div class="stat-label">Minimum (24h)</div>
+                        <div class="stat-value text-success" id="lowDemand">--</div>
+                        <div class="text-muted small" id="lowTime">--</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card stat-card">
+                        <div class="stat-label">Moyenne (24h)</div>
+                        <div class="stat-value text-info" id="avgDemand">--</div>
+                        <div class="text-muted small">MW</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Chart -->
+            <div class="card">
+                <div class="chart-container">
+                    <h5 class="mb-3">Demande sur 24h</h5>
+                    <canvas id="demandChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Additional Charts -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="chart-container" style="height: 350px; padding: 20px 20px 60px 20px;">
+                            <h5 class="mb-3">Demande par jour de la semaine</h5>
+                            <canvas id="weekdayChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="chart-container" style="height: 350px; padding: 20px 20px 60px 20px;">
+                            <h5 class="mb-3">Demande par heure de la journée</h5>
+                            <canvas id="hourlyChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center mt-3">
+                <button class="btn btn-light me-2" onclick="loadData()">🔄 Actualiser</button>
+                <button class="btn btn-success" onclick="exportDemandCSV()">📥 Export CSV</button>
+            </div>
+                </div>
+                <!-- END DEMANDE TAB -->
+
+                <!-- PRODUCTION TAB -->
+                <div class="tab-pane fade" id="production" role="tabpanel">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Production totale</div>
+                                <div class="stat-value text-primary" id="totalProduction">--</div>
+                                <div class="text-muted small" id="productionTime">--</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Hydroélectricité</div>
+                                <div class="stat-value text-info" id="hydroProduction">--</div>
+                                <div class="text-muted small">MW</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Éolien</div>
+                                <div class="stat-value text-success" id="windProduction">--</div>
+                                <div class="text-muted small">MW</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Thermique</div>
+                                <div class="stat-value text-danger" id="thermalProduction">--</div>
+                                <div class="text-muted small">MW</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="chart-container">
+                            <h5 class="mb-3">Production par source (24h)</h5>
+                            <canvas id="productionChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="text-center mt-3">
+                        <button class="btn btn-light me-2" onclick="loadProductionData()">🔄 Actualiser</button>
+                        <button class="btn btn-success" onclick="exportProductionCSV()">📥 Export CSV</button>
+                    </div>
+                </div>
+                <!-- END PRODUCTION TAB -->
+
+                <!-- EXCHANGE TAB -->
+                <div class="tab-pane fade" id="exchange" role="tabpanel">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Flux net</div>
+                                <div class="stat-value text-primary" id="netExchange">--</div>
+                                <div class="text-muted small" id="exchangeTime">--</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">New England</div>
+                                <div class="stat-value text-success" id="neExchange">--</div>
+                                <div class="text-muted small">MW</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">New York</div>
+                                <div class="stat-value text-info" id="nyExchange">--</div>
+                                <div class="text-muted small">MW</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Ontario</div>
+                                <div class="stat-value text-warning" id="onExchange">--</div>
+                                <div class="text-muted small">MW</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="chart-container">
+                            <h5 class="mb-3">Échanges nets (24h)</h5>
+                            <canvas id="exchangeChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="text-center mt-3">
+                        <button class="btn btn-light me-2" onclick="loadExchangeData()">🔄 Actualiser</button>
+                        <button class="btn btn-success" onclick="exportExchangeCSV()">📥 Export CSV</button>
+                    </div>
+                </div>
+                <!-- END EXCHANGE TAB -->
+
+                <!-- ANALYSIS TAB -->
+                <div class="tab-pane fade" id="analysis" role="tabpanel">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Ratio Prod/Demande</div>
+                                <div class="stat-value text-primary" id="prodDemandRatio">--</div>
+                                <div class="text-muted small">%</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Part Hydraulique</div>
+                                <div class="stat-value text-info" id="hydroShare">--</div>
+                                <div class="text-muted small">% de la production</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Part Éolien</div>
+                                <div class="stat-value text-success" id="windShare">--</div>
+                                <div class="text-muted small">% de la production</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card stat-card">
+                                <div class="stat-label">Flux net moyen</div>
+                                <div class="stat-value text-warning" id="avgFlow">--</div>
+                                <div class="text-muted small">MW (24h)</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Comparative Charts -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-lg-6">
+                            <div class="card">
+                                <div class="chart-container" style="height: 350px; padding: 20px 20px 60px 20px;">
+                                    <h5 class="mb-3">Production vs Demande (24h)</h5>
+                                    <canvas id="prodVsDemandChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="card">
+                                <div class="chart-container" style="height: 350px; padding: 20px 20px 60px 20px;">
+                                    <h5 class="mb-3">Répartition de la production</h5>
+                                    <canvas id="productionPieChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="chart-container">
+                            <h5 class="mb-3">Bilan énergétique (24h)</h5>
+                            <canvas id="energyBalanceChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="text-center mt-3">
+                        <button class="btn btn-light me-2" onclick="loadAnalysisData()">🔄 Actualiser</button>
+                        <button class="btn btn-success" onclick="exportAnalysisCSV()">📥 Export CSV</button>
+                    </div>
+                </div>
+                <!-- END ANALYSIS TAB -->
+            </div>
+            <!-- END TAB CONTENT -->
+        </div>
+    </div>
+
+    <script>
+        let chart = null;
+        let weekdayChart = null;
+        let hourlyChart = null;
+        let productionChart = null;
+        let exchangeChart = null;
+        let prodVsDemandChart = null;
+        let productionPieChart = null;
+        let energyBalanceChart = null;
+
+        // Data storage for CSV export
+        let demandData = [];
+        let productionData = [];
+        let exchangeData = [];
+        let analysisData = [];
+
+        // Debug Toggle Management
+        const debugBox = document.getElementById('debug');
+        const debugToggleBtn = document.getElementById('debugToggle');
+        const savedDebugState = localStorage.getItem('hq-debug-visible') || 'false';
+
+        if (savedDebugState === 'true') {
+            debugBox.classList.remove('collapsed');
+            debugBox.classList.add('expanded');
+            debugToggleBtn.innerHTML = '<i class="bi bi-chevron-up"></i> Masquer';
+        }
+
+        debugToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isCollapsed = debugBox.classList.contains('collapsed');
+
+            if (isCollapsed) {
+                debugBox.classList.remove('collapsed');
+                debugBox.classList.add('expanded');
+                debugToggleBtn.innerHTML = '<i class="bi bi-chevron-up"></i> Masquer';
+                localStorage.setItem('hq-debug-visible', 'true');
+            } else {
+                debugBox.classList.remove('expanded');
+                debugBox.classList.add('collapsed');
+                debugToggleBtn.innerHTML = '<i class="bi bi-chevron-down"></i> Afficher';
+                localStorage.setItem('hq-debug-visible', 'false');
+            }
+        });
+
+        // Theme Management
+        const themeToggle = document.getElementById('themeToggle');
+        const htmlElement = document.documentElement;
+
+        // Load saved theme or default to light
+        const savedTheme = localStorage.getItem('hq-theme') || 'light';
+        htmlElement.setAttribute('data-theme', savedTheme);
+        updateThemeIcon(savedTheme);
+
+        themeToggle.addEventListener('click', () => {
+            const currentTheme = htmlElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+            htmlElement.setAttribute('data-theme', newTheme);
+            localStorage.setItem('hq-theme', newTheme);
+            updateThemeIcon(newTheme);
+            updateAllChartsTheme();
+        });
+
+        function updateThemeIcon(theme) {
+            themeToggle.textContent = theme === 'light' ? '🌙' : '☀️';
+        }
+
+        function updateAllChartsTheme() {
+            // Update all existing charts
+            [chart, weekdayChart, hourlyChart, productionChart, exchangeChart].forEach(c => {
+                if (c && c.options && c.options.scales) {
+                    const isDark = htmlElement.getAttribute('data-theme') === 'dark';
+                    const textColor = isDark ? '#f7fafc' : '#212529';
+                    const gridColor = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
+
+                    if (c.options.scales.x) {
+                        c.options.scales.x.ticks.color = textColor;
+                        if (c.options.scales.x.grid) c.options.scales.x.grid.color = gridColor;
+                    }
+                    if (c.options.scales.y) {
+                        c.options.scales.y.ticks.color = textColor;
+                        if (c.options.scales.y.grid) c.options.scales.y.grid.color = gridColor;
+                    }
+                    if (c.options.plugins?.legend?.labels) {
+                        c.options.plugins.legend.labels.color = textColor;
+                    }
+                    c.update('none');
+                }
+            });
+        }
+
+        function log(message, isError = false) {
+            const timestamp = new Date().toLocaleTimeString();
+            const color = isError ? 'red' : 'green';
+            const logEl = document.getElementById('debugLog');
+            logEl.innerHTML += `<br><span style="color:${color}">[${timestamp}] ${message}</span>`;
+            console.log(`[${timestamp}] ${message}`);
+        }
+
+        async function loadData() {
+            log('🔄 Début du chargement');
+
+            try {
+                const url = 'https://www.hydroquebec.com/data/documents-donnees/donnees-ouvertes/json/demande.json';
+                log(`Connexion à: ${url}`);
+
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const json = await response.json();
+                log(`✅ Réponse reçue`);
+
+                // Vérifier la structure
+                if (!json.details || !Array.isArray(json.details)) {
+                    throw new Error('Format invalide: pas de json.details');
+                }
+
+                log(`📊 ${json.details.length} enregistrements trouvés`);
+                log(`Index le plus récent: ${json.indexDonneePlusRecent}`);
+
+                // Afficher un exemple de structure
+                if (json.details.length > 0) {
+                    const sample = json.details[0];
+                    log(`Structure exemple: ${JSON.stringify(sample).substring(0, 100)}...`);
+                }
+
+                // Traiter les données
+                processData(json);
+
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('content').style.display = 'block';
+
+            } catch (error) {
+                log(`❌ ERREUR: ${error.message}`, true);
+                document.getElementById('loading').innerHTML =
+                    `<div class="alert alert-danger">Erreur: ${error.message}</div>`;
+            }
+        }
+
+        function processData(json) {
+            try {
+                // Données récentes (24h = 96 points à 15 min)
+                const now = new Date();
+                const recent = json.details
+                    .filter(r => new Date(r.date) <= now)
+                    .slice(-96);
+
+                // Store for CSV export
+                demandData = recent;
+
+                log(`📈 ${recent.length} points pour les dernières 24h`);
+
+                // Stats
+                let peak = -Infinity, low = Infinity, sum = 0;
+                let peakTime = '', lowTime = '';
+
+                recent.forEach(record => {
+                    const value = record.valeurs.demandeTotal;
+                    sum += value;
+
+                    if (value > peak) {
+                        peak = value;
+                        peakTime = new Date(record.date).toLocaleString('fr-CA', {
+                            month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                        });
+                    }
+
+                    if (value < low) {
+                        low = value;
+                        lowTime = new Date(record.date).toLocaleString('fr-CA', {
+                            month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                        });
+                    }
+                });
+
+                const avg = sum / recent.length;
+
+                // Demande actuelle
+                const current = json.details[json.indexDonneePlusRecent];
+                const currentValue = current.valeurs.demandeTotal;
+                const currentDate = new Date(current.date);
+
+                log(`Current: ${Math.round(currentValue)} MW`);
+                log(`Peak: ${Math.round(peak)} MW`);
+                log(`Low: ${Math.round(low)} MW`);
+
+                // Mettre à jour l'interface
+                document.getElementById('currentDemand').textContent =
+                    Math.round(currentValue).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('currentTime').textContent =
+                    'Au ' + currentDate.toLocaleString('fr-CA', {
+                        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                    });
+
+                document.getElementById('peakDemand').textContent =
+                    Math.round(peak).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('peakTime').textContent = peakTime;
+
+                document.getElementById('lowDemand').textContent =
+                    Math.round(low).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('lowTime').textContent = lowTime;
+
+                document.getElementById('avgDemand').textContent =
+                    Math.round(avg).toLocaleString('fr-CA') + ' MW';
+
+                // Graphiques
+                updateChart(recent);
+                updateWeekdayChart(recent);
+                updateHourlyChart(recent);
+
+                log('✅ Interface mise à jour avec succès');
+
+            } catch (error) {
+                log(`❌ Erreur traitement: ${error.message}`, true);
+                throw error;
+            }
+        }
+
+        function updateChart(data) {
+            const canvas = document.getElementById('demandChart');
+            const ctx = canvas.getContext('2d');
+
+            if (chart) {
+                chart.destroy();
+            }
+
+            const labels = data.map(r =>
+                new Date(r.date).toLocaleString('fr-CA', { hour: '2-digit', minute: '2-digit' })
+            );
+
+            const values = data.map(r => r.valeurs.demandeTotal);
+
+            const isDark = htmlElement.getAttribute('data-theme') === 'dark';
+            const textColor = isDark ? '#f7fafc' : '#212529';
+            const gridColor = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
+
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Demande (MW)',
+                        data: values,
+                        borderColor: '#667eea',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        tension: 0.3,
+                        fill: true,
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return 'Demande : ' +
+                                        Math.round(context.parsed.y).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                minRotation: 0,
+                                maxTicksLimit: 8,
+                                autoSkip: true,
+                                font: { size: 11 },
+                                color: textColor
+                            }
+                        },
+                        y: {
+                            beginAtZero: false,
+                            grid: { color: gridColor },
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 },
+                                color: textColor
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: {
+                            bottom: 10
+                        }
+                    }
+                }
+            });
+
+            log('📊 Graphique principal créé');
+        }
+
+        function updateWeekdayChart(data) {
+            const canvas = document.getElementById('weekdayChart');
+            const ctx = canvas.getContext('2d');
+
+            if (weekdayChart) {
+                weekdayChart.destroy();
+            }
+
+            // Grouper par jour de la semaine
+            const weekdayData = {
+                0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
+            };
+
+            data.forEach(record => {
+                const date = new Date(record.date);
+                const dayOfWeek = date.getDay();
+                weekdayData[dayOfWeek].push(record.valeurs.demandeTotal);
+            });
+
+            const weekdayLabels = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+            const weekdayAverages = Object.values(weekdayData).map(values =>
+                values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0
+            );
+
+            weekdayChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: weekdayLabels,
+                    datasets: [{
+                        label: 'Demande moyenne (MW)',
+                        data: weekdayAverages,
+                        backgroundColor: 'rgba(76, 175, 80, 0.6)',
+                        borderColor: 'rgb(76, 175, 80)',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return 'Moyenne : ' +
+                                        Math.round(context.parsed.y).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                font: { size: 11 }
+                            }
+                        },
+                        y: {
+                            beginAtZero: false,
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: {
+                            bottom: 10
+                        }
+                    }
+                }
+            });
+
+            log('📊 Graphique par jour créé');
+        }
+
+        function updateHourlyChart(data) {
+            const canvas = document.getElementById('hourlyChart');
+            const ctx = canvas.getContext('2d');
+
+            if (hourlyChart) {
+                hourlyChart.destroy();
+            }
+
+            // Grouper par heure de la journée
+            const hourlyData = {};
+            for (let i = 0; i < 24; i++) {
+                hourlyData[i] = [];
+            }
+
+            data.forEach(record => {
+                const date = new Date(record.date);
+                const hour = date.getHours();
+                hourlyData[hour].push(record.valeurs.demandeTotal);
+            });
+
+            const hourlyLabels = Array.from({length: 24}, (_, i) => `${i}h`);
+            const hourlyAverages = Object.values(hourlyData).map(values =>
+                values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0
+            );
+
+            hourlyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: hourlyLabels,
+                    datasets: [{
+                        label: 'Demande moyenne (MW)',
+                        data: hourlyAverages,
+                        borderColor: 'rgb(255, 193, 7)',
+                        backgroundColor: 'rgba(255, 193, 7, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 2,
+                        pointRadius: 3,
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return 'Moyenne : ' +
+                                        Math.round(context.parsed.y).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                minRotation: 0,
+                                maxTicksLimit: 12,
+                                autoSkip: true,
+                                font: { size: 11 }
+                            }
+                        },
+                        y: {
+                            beginAtZero: false,
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: {
+                            bottom: 10
+                        }
+                    }
+                }
+            });
+
+            log('📊 Graphique par heure créé');
+        }
+
+        // Production data functions
+        async function loadProductionData() {
+            log('🔄 Chargement des données de production');
+
+            try {
+                const url = 'https://www.hydroquebec.com/data/documents-donnees/donnees-ouvertes/json/production.json';
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const json = await response.json();
+                log(`✅ Production: ${json.details.length} enregistrements`);
+
+                processProductionData(json);
+
+            } catch (error) {
+                log(`❌ Erreur production: ${error.message}`, true);
+            }
+        }
+
+        function processProductionData(json) {
+            try {
+                const now = new Date();
+                // Filter out zero/empty values (data not yet available)
+                const recent = json.details
+                    .filter(r => {
+                        const date = new Date(r.date);
+                        const v = r.valeurs;
+                        const total = (v.hydraulique || 0) + (v.eolien || 0) + (v.thermique || 0) +
+                                     (v.solaire || 0) + (v.autres || 0);
+                        return date <= now && total > 0;
+                    })
+                    .slice(-96);
+
+                // Store for CSV export
+                productionData = recent;
+
+                log(`📈 Production: ${recent.length} points (24h)`);
+
+                // Dernière valeur (last valid point)
+                const current = recent[recent.length - 1];
+                const values = current.valeurs;
+
+                const total = (values.hydraulique || 0) + (values.eolien || 0) +
+                             (values.thermique || 0) + (values.solaire || 0) + (values.autres || 0);
+
+                document.getElementById('totalProduction').textContent =
+                    Math.round(total).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('productionTime').textContent =
+                    'Au ' + new Date(current.date).toLocaleString('fr-CA', {
+                        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                    });
+
+                document.getElementById('hydroProduction').textContent =
+                    Math.round(values.hydraulique || 0).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('windProduction').textContent =
+                    Math.round(values.eolien || 0).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('thermalProduction').textContent =
+                    Math.round(values.thermique || 0).toLocaleString('fr-CA') + ' MW';
+
+                // Graphique
+                updateProductionChart(recent);
+
+                log('✅ Production mise à jour');
+
+            } catch (error) {
+                log(`❌ Erreur traitement production: ${error.message}`, true);
+            }
+        }
+
+        function updateProductionChart(data) {
+            const canvas = document.getElementById('productionChart');
+            const ctx = canvas.getContext('2d');
+
+            if (productionChart) {
+                productionChart.destroy();
+            }
+
+            const labels = data.map(r =>
+                new Date(r.date).toLocaleString('fr-CA', { hour: '2-digit', minute: '2-digit' })
+            );
+
+            const datasets = [
+                {
+                    label: 'Hydroélectricité',
+                    data: data.map(r => r.valeurs.hydraulique || 0),
+                    backgroundColor: 'rgba(33, 150, 243, 0.7)',
+                    borderColor: '#2196f3',
+                    borderWidth: 1
+                },
+                {
+                    label: 'Éolien',
+                    data: data.map(r => r.valeurs.eolien || 0),
+                    backgroundColor: 'rgba(76, 175, 80, 0.7)',
+                    borderColor: '#4caf50',
+                    borderWidth: 1
+                },
+                {
+                    label: 'Thermique',
+                    data: data.map(r => r.valeurs.thermique || 0),
+                    backgroundColor: 'rgba(244, 67, 54, 0.7)',
+                    borderColor: '#f44336',
+                    borderWidth: 1
+                },
+                {
+                    label: 'Solaire',
+                    data: data.map(r => r.valeurs.solaire || 0),
+                    backgroundColor: 'rgba(255, 193, 7, 0.7)',
+                    borderColor: '#ffc107',
+                    borderWidth: 1
+                }
+            ];
+
+            productionChart = new Chart(ctx, {
+                type: 'line',
+                data: { labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { font: { size: 11 } }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                label: function(context) {
+                                    return context.dataset.label + ' : ' +
+                                        Math.round(context.parsed.y).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                minRotation: 0,
+                                maxTicksLimit: 8,
+                                autoSkip: true,
+                                font: { size: 11 }
+                            }
+                        },
+                        y: {
+                            stacked: true,
+                            beginAtZero: false,
+                            min: function(context) {
+                                // Calculate minimum total production
+                                const datasets = context.chart.data.datasets;
+                                const dataLength = datasets[0].data.length;
+                                let minTotal = Infinity;
+
+                                for (let i = 0; i < dataLength; i++) {
+                                    let total = 0;
+                                    datasets.forEach(ds => {
+                                        total += ds.data[i] || 0;
+                                    });
+                                    if (total < minTotal) minTotal = total;
+                                }
+
+                                // Start axis at 90% of minimum to show variations better
+                                return Math.floor(minTotal * 0.9);
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: { bottom: 10 }
+                    }
+                }
+            });
+
+            log('📊 Graphique production créé');
+        }
+
+        // Exchange data functions
+        async function loadExchangeData() {
+            log('🔄 Chargement des données d\'échanges');
+
+            try {
+                const url = 'https://donnees.hydroquebec.com/api/explore/v2.1/catalog/datasets/importations-exportations-avec-transits/exports/json?lang=fr';
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                let arr = await response.json();
+                arr.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                const now = new Date();
+                arr = arr.filter(r => new Date(r.date) <= now);
+
+                log(`✅ Échanges: ${arr.length} enregistrements`);
+
+                processExchangeData(arr);
+
+            } catch (error) {
+                log(`❌ Erreur échanges: ${error.message}`, true);
+            }
+        }
+
+        function processExchangeData(arr) {
+            try {
+                if (arr.length === 0) {
+                    log('⚠️ Aucune donnée d\'échange', true);
+                    return;
+                }
+
+                // Filter out points where all values are zero (data not yet available)
+                const validData = arr.filter(r => {
+                    const ne = Math.abs(r.exportations_newengland || 0);
+                    const ny = Math.abs(r.exportations_newyork || 0);
+                    const on = Math.abs(r.exportations_ontario || 0);
+                    const nb = Math.abs(r.exportations_newbrunswick || 0);
+                    return (ne + ny + on + nb) > 0;
+                });
+
+                // Store for CSV export (last 96 valid points)
+                exchangeData = validData.slice(0, 96).reverse();
+
+                // Dernière valeur (first valid record)
+                let rec = validData[0] || arr[0];
+                const flow = rec.exportations_total || 0;
+
+                document.getElementById('netExchange').textContent =
+                    Math.abs(Math.round(flow)).toLocaleString('fr-CA') + ' MW ' +
+                    (flow >= 0 ? '(Export)' : '(Import)');
+                document.getElementById('exchangeTime').textContent =
+                    'Au ' + new Date(rec.date).toLocaleString('fr-CA', {
+                        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                    });
+
+                document.getElementById('neExchange').textContent =
+                    Math.abs(Math.round(rec.exportations_newengland || 0)).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('nyExchange').textContent =
+                    Math.abs(Math.round(rec.exportations_newyork || 0)).toLocaleString('fr-CA') + ' MW';
+                document.getElementById('onExchange').textContent =
+                    Math.abs(Math.round(rec.exportations_ontario || 0)).toLocaleString('fr-CA') + ' MW';
+
+                // Graphique (use valid data)
+                updateExchangeChart(exchangeData);
+
+                log('✅ Échanges mis à jour');
+
+            } catch (error) {
+                log(`❌ Erreur traitement échanges: ${error.message}`, true);
+            }
+        }
+
+        function updateExchangeChart(data) {
+            const canvas = document.getElementById('exchangeChart');
+            const ctx = canvas.getContext('2d');
+
+            if (exchangeChart) {
+                exchangeChart.destroy();
+            }
+
+            const labels = data.map(r =>
+                new Date(r.date).toLocaleString('fr-CA', { hour: '2-digit', minute: '2-digit' })
+            );
+
+            const values = data.map(r => r.exportations_total || 0);
+
+            exchangeChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Flux net (MW)',
+                        data: values,
+                        borderColor: '#667eea',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        tension: 0.3,
+                        fill: true,
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        segment: {
+                            borderColor: ctx => {
+                                return ctx.p0.parsed.y >= 0 ? '#10b981' : '#f59e0b';
+                            }
+                        }
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const val = Math.round(context.parsed.y);
+                                    const prefix = val >= 0 ? 'Exportation' : 'Importation';
+                                    return prefix + ' : ' +
+                                        Math.abs(val).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                minRotation: 0,
+                                maxTicksLimit: 8,
+                                autoSkip: true,
+                                font: { size: 11 }
+                            }
+                        },
+                        y: {
+                            ticks: {
+                                callback: function(value) {
+                                    return (value >= 0 ? '+' : '') +
+                                        value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: { bottom: 10 }
+                    }
+                }
+            });
+
+            log('📊 Graphique échanges créé');
+        }
+
+        // CSV Export Functions
+        function exportDemandCSV() {
+            if (demandData.length === 0) {
+                alert('Aucune donnée à exporter');
+                return;
+            }
+
+            const headers = ['Date et heure', 'Demande (MW)'];
+            const rows = demandData.map(record => [
+                new Date(record.date).toLocaleString('fr-CA'),
+                record.valeurs.demandeTotal || ''
+            ]);
+
+            downloadCSV('demande', headers, rows);
+            log('📥 Export CSV: Demande');
+        }
+
+        function exportProductionCSV() {
+            if (productionData.length === 0) {
+                alert('Aucune donnée à exporter');
+                return;
+            }
+
+            const headers = ['Date et heure', 'Hydroélectricité (MW)', 'Éolien (MW)', 'Thermique (MW)', 'Solaire (MW)', 'Autres (MW)', 'Total (MW)'];
+            const rows = productionData.map(record => {
+                const v = record.valeurs;
+                const total = (v.hydraulique || 0) + (v.eolien || 0) + (v.thermique || 0) + (v.solaire || 0) + (v.autres || 0);
+                return [
+                    new Date(record.date).toLocaleString('fr-CA'),
+                    v.hydraulique || 0,
+                    v.eolien || 0,
+                    v.thermique || 0,
+                    v.solaire || 0,
+                    v.autres || 0,
+                    total
+                ];
+            });
+
+            downloadCSV('production', headers, rows);
+            log('📥 Export CSV: Production');
+        }
+
+        function exportExchangeCSV() {
+            if (exchangeData.length === 0) {
+                alert('Aucune donnée à exporter');
+                return;
+            }
+
+            const headers = ['Date et heure', 'New England (MW)', 'New York (MW)', 'Ontario (MW)', 'New Brunswick (MW)', 'Total (MW)'];
+            const rows = exchangeData.map(record => [
+                new Date(record.date).toLocaleString('fr-CA'),
+                record.exportations_newengland || 0,
+                record.exportations_newyork || 0,
+                record.exportations_ontario || 0,
+                record.exportations_newbrunswick || 0,
+                record.exportations_total || 0
+            ]);
+
+            downloadCSV('echanges', headers, rows);
+            log('📥 Export CSV: Échanges');
+        }
+
+        function downloadCSV(name, headers, rows) {
+            const csvContent = [
+                headers.join(','),
+                ...rows.map(row => row.join(','))
+            ].join('\n');
+
+            const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+
+            const timestamp = new Date().toISOString().split('T')[0];
+            const filename = `hydro-quebec-${name}-${timestamp}.csv`;
+
+            link.setAttribute('href', url);
+            link.setAttribute('download', filename);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Analysis data functions
+        async function loadAnalysisData() {
+            log('🔄 Chargement des données d\'analyse');
+
+            try {
+                // Load all three data sources in parallel
+                await Promise.all([
+                    loadData(),
+                    loadProductionData(),
+                    loadExchangeData()
+                ]);
+
+                // Wait a bit for data to be processed
+                setTimeout(() => {
+                    if (demandData.length > 0 && productionData.length > 0) {
+                        processAnalysisData();
+                    }
+                }, 500);
+
+            } catch (error) {
+                log(`❌ Erreur analyse: ${error.message}`, true);
+            }
+        }
+
+        function processAnalysisData() {
+            try {
+                if (demandData.length === 0 || productionData.length === 0) {
+                    log('⚠️ Données insuffisantes pour l\'analyse', true);
+                    return;
+                }
+
+                log('📈 Traitement des données d\'analyse');
+
+                // Synchronize data: only keep timestamps where BOTH demand and production are valid
+                const demandMap = new Map();
+                demandData.forEach(r => {
+                    demandMap.set(r.date, r);
+                });
+
+                const prodMap = new Map();
+                productionData.forEach(r => {
+                    const v = r.valeurs;
+                    const total = (v.hydraulique || 0) + (v.eolien || 0) + (v.thermique || 0) +
+                                 (v.solaire || 0) + (v.autres || 0);
+                    if (total > 0) {
+                        prodMap.set(r.date, r);
+                    }
+                });
+
+                // Find common timestamps
+                const commonDates = [];
+                const syncedDemand = [];
+                const syncedProduction = [];
+
+                demandMap.forEach((dRecord, date) => {
+                    if (prodMap.has(date)) {
+                        commonDates.push(date);
+                        syncedDemand.push(dRecord);
+                        syncedProduction.push(prodMap.get(date));
+                    }
+                });
+
+                if (commonDates.length === 0) {
+                    log('⚠️ Aucune donnée synchronisée disponible', true);
+                    return;
+                }
+
+                log(`✅ ${commonDates.length} points synchronisés`);
+
+                // Calculate ratios and stats using synchronized data
+                const latestDemand = syncedDemand[syncedDemand.length - 1].valeurs.demandeTotal;
+                const latestProd = syncedProduction[syncedProduction.length - 1];
+                const prodValues = latestProd.valeurs;
+
+                const totalProd = (prodValues.hydraulique || 0) + (prodValues.eolien || 0) +
+                                 (prodValues.thermique || 0) + (prodValues.solaire || 0) +
+                                 (prodValues.autres || 0);
+
+                // Production/Demand ratio
+                const ratio = (totalProd / latestDemand * 100).toFixed(1);
+                document.getElementById('prodDemandRatio').textContent = ratio;
+
+                // Hydro share
+                const hydroShare = (prodValues.hydraulique / totalProd * 100).toFixed(1);
+                document.getElementById('hydroShare').textContent = hydroShare;
+
+                // Wind share
+                const windShare = (prodValues.eolien / totalProd * 100).toFixed(1);
+                document.getElementById('windShare').textContent = windShare;
+
+                // Average flow
+                if (exchangeData.length > 0) {
+                    const avgExchange = exchangeData.reduce((sum, r) => sum + (r.exportations_total || 0), 0) / exchangeData.length;
+                    document.getElementById('avgFlow').textContent =
+                        Math.round(avgExchange).toLocaleString('fr-CA') + (avgExchange >= 0 ? ' (Exp)' : ' (Imp)');
+                }
+
+                // Store synchronized data for CSV export and charts
+                analysisData = {
+                    ratio: ratio,
+                    hydroShare: hydroShare,
+                    windShare: windShare,
+                    demand: syncedDemand,
+                    production: syncedProduction
+                };
+
+                // Update charts with synchronized data
+                updateProdVsDemandChart(syncedDemand, syncedProduction);
+                updateProductionPieChart();
+                updateEnergyBalanceChart(syncedDemand, syncedProduction);
+
+                log('✅ Analyse mise à jour');
+
+            } catch (error) {
+                log(`❌ Erreur traitement analyse: ${error.message}`, true);
+            }
+        }
+
+        function updateProdVsDemandChart(demandDataToUse, prodDataToUse) {
+            const canvas = document.getElementById('prodVsDemandChart');
+            const ctx = canvas.getContext('2d');
+
+            if (prodVsDemandChart) {
+                prodVsDemandChart.destroy();
+            }
+
+            // Use synchronized data
+            const labels = demandDataToUse.map(r =>
+                new Date(r.date).toLocaleString('fr-CA', { hour: '2-digit', minute: '2-digit' })
+            );
+
+            const demandValues = demandDataToUse.map(r => r.valeurs.demandeTotal);
+            const prodValues = prodDataToUse.map(r => {
+                const v = r.valeurs;
+                return (v.hydraulique || 0) + (v.eolien || 0) + (v.thermique || 0) +
+                       (v.solaire || 0) + (v.autres || 0);
+            });
+
+            prodVsDemandChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Demande',
+                            data: demandValues,
+                            borderColor: '#dc3545',
+                            backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                            tension: 0.4,
+                            fill: false,
+                            borderWidth: 2,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'Production',
+                            data: prodValues,
+                            borderColor: '#198754',
+                            backgroundColor: 'rgba(25, 135, 84, 0.1)',
+                            tension: 0.4,
+                            fill: false,
+                            borderWidth: 2,
+                            pointRadius: 0
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { font: { size: 11 } }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                label: function(context) {
+                                    return context.dataset.label + ' : ' +
+                                        Math.round(context.parsed.y).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                maxTicksLimit: 8,
+                                autoSkip: true,
+                                font: { size: 11 }
+                            }
+                        },
+                        y: {
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: { bottom: 10 }
+                    }
+                }
+            });
+
+            log('📊 Graphique Prod vs Demande créé');
+        }
+
+        function updateProductionPieChart() {
+            const canvas = document.getElementById('productionPieChart');
+            const ctx = canvas.getContext('2d');
+
+            if (productionPieChart) {
+                productionPieChart.destroy();
+            }
+
+            const latest = productionData[productionData.length - 1].valeurs;
+            const data = [
+                latest.hydraulique || 0,
+                latest.eolien || 0,
+                latest.thermique || 0,
+                latest.solaire || 0,
+                latest.autres || 0
+            ].filter(v => v > 0);
+
+            const labels = [];
+            const colors = [];
+            if (latest.hydraulique > 0) { labels.push('Hydraulique'); colors.push('#2196f3'); }
+            if (latest.eolien > 0) { labels.push('Éolien'); colors.push('#4caf50'); }
+            if (latest.thermique > 0) { labels.push('Thermique'); colors.push('#f44336'); }
+            if (latest.solaire > 0) { labels.push('Solaire'); colors.push('#ffc107'); }
+            if (latest.autres > 0) { labels.push('Autres'); colors.push('#9e9e9e'); }
+
+            productionPieChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: colors,
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: { font: { size: 11 } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const value = context.parsed;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = ((value / total) * 100).toFixed(1);
+                                    return context.label + ' : ' +
+                                        Math.round(value).toLocaleString('fr-CA') + ' MW (' + percentage + '%)';
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            log('📊 Graphique répartition créé');
+        }
+
+        function updateEnergyBalanceChart(demandDataToUse, prodDataToUse) {
+            const canvas = document.getElementById('energyBalanceChart');
+            const ctx = canvas.getContext('2d');
+
+            if (energyBalanceChart) {
+                energyBalanceChart.destroy();
+            }
+
+            // Use synchronized data
+            const labels = demandDataToUse.map(r =>
+                new Date(r.date).toLocaleString('fr-CA', { hour: '2-digit', minute: '2-digit' })
+            );
+
+            const demandValues = demandDataToUse.map(r => r.valeurs.demandeTotal);
+            const prodValues = prodDataToUse.map(r => {
+                const v = r.valeurs;
+                return (v.hydraulique || 0) + (v.eolien || 0) + (v.thermique || 0) +
+                       (v.solaire || 0) + (v.autres || 0);
+            });
+
+            // Balance = Production - Demand
+            const balanceValues = prodValues.map((p, i) => p - demandValues[i]);
+
+            energyBalanceChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Bilan (Prod - Demande)',
+                        data: balanceValues,
+                        backgroundColor: balanceValues.map(v =>
+                            v >= 0 ? 'rgba(25, 135, 84, 0.6)' : 'rgba(220, 53, 69, 0.6)'
+                        ),
+                        borderColor: balanceValues.map(v =>
+                            v >= 0 ? '#198754' : '#dc3545'
+                        ),
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const value = Math.round(context.parsed.y);
+                                    const status = value >= 0 ? 'Surplus' : 'Déficit';
+                                    return status + ' : ' +
+                                        Math.abs(value).toLocaleString('fr-CA') + ' MW';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                maxTicksLimit: 8,
+                                autoSkip: true,
+                                font: { size: 11 }
+                            }
+                        },
+                        y: {
+                            ticks: {
+                                callback: function(value) {
+                                    return (value >= 0 ? '+' : '') +
+                                        value.toLocaleString('fr-CA') + ' MW';
+                                },
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    layout: {
+                        padding: { bottom: 10 }
+                    }
+                }
+            });
+
+            log('📊 Graphique bilan créé');
+        }
+
+        function exportAnalysisCSV() {
+            if (!analysisData || !analysisData.demand || analysisData.demand.length === 0) {
+                alert('Aucune donnée à exporter');
+                return;
+            }
+
+            const headers = ['Date et heure', 'Demande (MW)', 'Production (MW)', 'Bilan (MW)', 'Ratio (%)'];
+            const rows = analysisData.demand.map((dRecord, i) => {
+                const pRecord = analysisData.production[i];
+                const demand = dRecord.valeurs.demandeTotal;
+                const v = pRecord.valeurs;
+                const production = (v.hydraulique || 0) + (v.eolien || 0) + (v.thermique || 0) +
+                                  (v.solaire || 0) + (v.autres || 0);
+                const balance = production - demand;
+                const ratio = (production / demand * 100).toFixed(1);
+
+                return [
+                    new Date(dRecord.date).toLocaleString('fr-CA'),
+                    Math.round(demand),
+                    Math.round(production),
+                    Math.round(balance),
+                    ratio
+                ];
+            });
+
+            downloadCSV('analyse', headers, rows);
+            log('📥 Export CSV: Analyse');
+        }
+
+        // Event listeners pour les onglets
+        document.getElementById('production-tab').addEventListener('shown.bs.tab', function() {
+            if (!productionChart) {
+                loadProductionData();
+            }
+        });
+
+        document.getElementById('exchange-tab').addEventListener('shown.bs.tab', function() {
+            if (!exchangeChart) {
+                loadExchangeData();
+            }
+        });
+
+        document.getElementById('analysis-tab').addEventListener('shown.bs.tab', function() {
+            if (!prodVsDemandChart) {
+                loadAnalysisData();
+            }
+        });
+
+        // Charger au démarrage
+        log('🚀 Initialisation du dashboard');
+        loadData();
+
+        // Auto-refresh toutes les 5 minutes
+        setInterval(() => {
+            // Rafraîchir l'onglet actif
+            const activeTab = document.querySelector('.nav-link.active').id;
+            if (activeTab === 'demand-tab') loadData();
+            else if (activeTab === 'production-tab') loadProductionData();
+            else if (activeTab === 'exchange-tab') loadExchangeData();
+            else if (activeTab === 'analysis-tab') loadAnalysisData();
+        }, 5 * 60 * 1000);
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
